@@ -15,7 +15,7 @@ réseau Procivis. Objectif : **zéro n8n**. C'est Claude qui analyse les PDF lui
 ## Périmètre (ne pas changer)
 
 - Mots-clés surveillés : **Procivis**, **Immo de France**, **Maisons d'en France**, **Yannick Borde**.
-- Cycle : purge vendredi 5h (semaine passée) → collecte vendredi matin → sélection(s)
+- Cycle : purge des semaines passées (1re étape de la collecte, vendredi matin) → collecte → sélection(s)
   et envoi(s) dans la semaine, autant de fois que nécessaire.
 - Environnement de routine **éphémère** : rien ne survit entre deux runs hors git.
   Ce qui doit traverser COLLECTE → ENVOI est dans le **Google Sheet** ; les **PDF**
@@ -24,9 +24,14 @@ réseau Procivis. Objectif : **zéro n8n**. C'est Claude qui analyse les PDF lui
 ## Routine COLLECTE (cron, vendredi matin, Europe/Paris)
 
 1. Dépendances : cf. `SETUP.md` (script de setup d'environnement).
-2. `python3 lance_veille_local.py extract --days 7`
+2. **Purge** : `python3 lance_veille_local.py purge --sheet-only --older-weeks`
+   → supprime du Sheet les lignes des semaines passées, ne touche jamais à la
+   semaine ISO en cours (sans risque si la collecte est relancée). **Toujours
+   avant `write`** : c'est cette étape, et non le cron GitHub, qui garantit que la
+   page n'affiche que la semaine en cours (voir « Purge »).
+3. `python3 lance_veille_local.py extract --days 7`
    → `pdfs_extracted.json` + PDF dans `./pdfs/`.
-3. Lire `pdfs_extracted.json`. **Un PDF n'est pas forcément un seul article** : les
+4. Lire `pdfs_extracted.json`. **Un PDF n'est pas forcément un seul article** : les
    « revues de presse » (mails « RETOMBEES ») compilent
    souvent plusieurs coupures dans un même PDF (une page « Sommaire » listant
    plusieurs titres + numéros de page en tête de fichier, ou plusieurs blocs
@@ -50,8 +55,8 @@ réseau Procivis. Objectif : **zéro n8n**. C'est Claude qui analyse les PDF lui
      article unique.
    Écarter tout PDF (ou toute coupure) ne contenant **aucun** des 4 mots-clés.
    Écrire la liste dans `analyses.json`.
-4. `python3 lance_veille_local.py write --analyses analyses.json`
-5. Mail de notification **aux trois personnes qui font la veille**, toutes en TO :
+5. `python3 lance_veille_local.py write --analyses analyses.json`
+6. Mail de notification **aux trois personnes qui font la veille**, toutes en TO :
    `maxime.taillebois@procivis.fr`, `aurelie.hennetier@procivis.fr`,
    `stephanie@papiersdesoi.fr`. Objet « La veille presse est prête ! », corps court :
    nombre d'articles + lien `https://maxtaillebois.github.io/procivis-veille-interne/`.
@@ -59,7 +64,7 @@ réseau Procivis. Objectif : **zéro n8n**. C'est Claude qui analyse les PDF lui
    cette ligne et pousser sur `main` (la routine relit ce fichier à chaque run).
    Ne pas confondre avec les destinataires du **mail final** (Stéphanie en TO, voir
    « Référentiel »).
-6. En cas d'échec d'une étape : **ne rien écrire dans le Sheet**, prévenir Maxime
+7. En cas d'échec d'une étape : **ne rien écrire dans le Sheet**, prévenir Maxime
    par mail (étape en échec).
 
 Ne **jamais** déclencher l'envoi final à Stéphanie depuis la COLLECTE.
@@ -101,12 +106,33 @@ fourni par Maxime).
 
 ## Purge
 
-`.github/workflows/purge.yml`, le **vendredi à 5h (heure de Paris)**, avant la
-collecte de 8h07 : `purge --sheet-only --older-weeks` supprime les lignes dont la
-colonne « Semaine » n'est pas la semaine ISO en cours. Les lignes de la semaine en
-cours ne sont jamais touchées : relancer le job (bouton « Run workflow ») est sans
-risque. Deux cron UTC (03:00 et 04:00) couvrent l'heure d'été et l'heure d'hiver ;
-le passage en trop ne trouve rien à supprimer.
+`purge --sheet-only --older-weeks` supprime les lignes dont la colonne « Semaine »
+n'est pas la semaine ISO en cours. Les lignes de la semaine en cours ne sont jamais
+touchées : la relancer est sans risque.
+
+**Exécutée en étape 2 de la routine COLLECTE** (depuis le 2026-12-18), juste avant
+l'extraction. C'est le chemin principal.
+
+`.github/workflows/purge.yml` reste en **secours** (vendredi matin, deux cron UTC
+à 03:23 et 04:23 pour l'heure d'été/d'hiver ; le bouton « Run workflow » permet de
+la lancer à la main). Il ne garantit **rien** sur l'heure : voir l'incident
+ci-dessous.
+
+### Incident du 2026-12-18 — purge GitHub toujours en retard
+
+Le 18/12, la page affichait 47 articles (25 de S50 + 22 de S51) après la collecte.
+Cause : le cron GitHub du vendredi n'a **jamais** tourné à l'heure depuis sa création
+le 2026-10-30. Premiers passages réels : 10h17, 10h27, 10h51, 11h41, 13h44, 18h57 UTC
+les vendredis précédents, et toujours rien à 08h22 UTC le 18/12. Le cron GitHub est
+« au mieux » : les horaires à l'heure pile (`0 3`, `0 4`) sont les plus retardés,
+voire abandonnés. La purge passait donc toujours **après** la collecte (et après
+l'envoi du 11/12, fait avec S49 encore affichée). Correctifs : purge déplacée dans
+la routine (étape 2) ; cron de secours décalé à :23.
+
+**Piège** : le dépôt est **public**. GitHub désactive automatiquement les crons
+d'un dépôt public sans activité pendant 60 jours, sans prévenir. Si la purge GitHub
+cesse de tourner, vérifier l'onglet Actions (bouton « Enable workflow »). La purge
+de la routine, elle, n'est pas concernée.
 
 Historique : jusqu'au 2026-10-30, l'ENVOI purgeait le Sheet après chaque mail. Le
 2026-10-30, deux envois successifs (7 puis 3 articles) ont chacun vidé le Sheet et
@@ -138,7 +164,7 @@ empêché d'autres sélections : d'où le déplacement de la purge.
 - **Partage du Sheet** : s'il repasse en « Restreint », la page HTML affiche
   « 0 article ». Garder « lien → Lecteur ».
 - **PDF « revue de presse » compilant plusieurs coupures** : très fréquent (voir
-  étape 3 de la COLLECTE). Toujours renseigner `pages` par coupure — sans ça,
+  étape 4 de la COLLECTE). Toujours renseigner `pages` par coupure — sans ça,
   `envoi` ne peut pas distinguer deux articles du même fichier : il répète le
   même titre dans le mail et duplique le fichier entier dans le PDF fusionné au
   lieu d'en extraire chaque coupure (incident du 2026-07-31).
