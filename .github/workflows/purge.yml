@@ -1,17 +1,22 @@
 name: Purge veille presse
 
-# Purge hebdomadaire du Google Sheet : le vendredi à 5h (heure de Paris), avant
+# SECOURS — la purge principale est faite par la routine COLLECTE (étape 2 de
+# CLAUDE.md) : le cron GitHub ne garantit pas l'heure (incident 2026-12-18 : 6
+# à 16 h de retard chaque vendredi, toujours après la collecte).
+#
+# Purge hebdomadaire du Google Sheet : le vendredi matin, avant
 # la collecte du matin. L'ENVOI ne purge plus rien, pour que plusieurs revues de
 # presse puissent partir dans la même semaine.
 #
 # `purge --older-weeks` ne supprime que les lignes dont la colonne « Semaine »
 # n'est pas la semaine en cours : relancer le job est sans risque. Les cron
-# GitHub sont en UTC, d'où deux horaires (03:00 UTC = 5h en été, 04:00 UTC = 5h
-# en hiver) ; le passage « en trop » ne trouve plus rien à supprimer.
+# GitHub sont en UTC, d'où deux horaires (03:23 UTC = 5h23 en été, 04:23 UTC = 5h23
+# en hiver ; minutes hors heure pile, moins retardées) ; le passage « en trop »
+# ne trouve plus rien à supprimer.
 on:
   schedule:
-    - cron: "0 3 * * 5"
-    - cron: "0 4 * * 5"
+    - cron: "23 3 * * 5"
+    - cron: "23 4 * * 5"
   workflow_dispatch:
 
 jobs:
